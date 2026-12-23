@@ -1,41 +1,76 @@
 import { create } from "zustand";
+import anecdoteService from "./services/anecdote";
 
-const anecdotesAtStart = [
-	"If it hurts, do it more often",
-	"Adding manpower to a late software project makes it later!",
-	"The first 90 percent of the code accounts for the first 90 percent of the development time...The remaining 10 percent of the code accounts for the other 90 percent of the development time.",
-	"Any fool can write code that a computer can understand. Good programmers write code that humans can understand.",
-	"Premature optimization is the root of all evil.",
-	"Debugging is twice as hard as writing the code in the first place. Therefore, if you write the code as cleverly as possible, you are, by definition, not smart enough to debug it.",
-];
-
-const getId = () => (100000 * Math.random()).toFixed(0);
-
-const asObject = (anecdote) => ({
-	content: anecdote,
-	id: getId(),
-	votes: 0,
-});
-
-const useAnecdoteStore = create((set) => ({
-	anecdotes: anecdotesAtStart.map(asObject),
+const useNotificationStore = create((set) => ({
+	notification: null,
 	actions: {
-		updateVote: (id) =>
-			set((state) => ({
-				anecdotes: state.anecdotes.map((anecdote) =>
-					anecdote.id === id
-						? { ...anecdote, votes: anecdote.votes + 1 }
-						: anecdote,
-				),
-			})),
-
-		addAnecdote: (anecdote) =>
-			set((state) => ({
-				anecdotes: [...state.anecdotes, asObject(anecdote)],
-			})),
+		showNotification: (message) => {
+			set({ notification: message });
+			setTimeout(() => {
+				set({ notification: null });
+			}, 5000);
+		},
 	},
 }));
 
-export const useAnecdotes = () => useAnecdoteStore((state) => state.anecdotes);
+const notify = (message) => {
+	useNotificationStore.getState().actions.showNotification(message);
+};
+
+const useAnecdoteStore = create((set, get) => ({
+	anecdotes: [],
+	filter: "",
+	actions: {
+		initialize: async () => set({ anecdotes: await anecdoteService.getAll() }),
+
+		addAnecdote: async (anecdote) => {
+			const newAnecdote = await anecdoteService.createNew(anecdote);
+			set((state) => ({
+				anecdotes: [...state.anecdotes, newAnecdote],
+			}));
+			notify(`'${anecdote}' has been added`);
+		},
+
+		updateVote: async (id) => {
+			const anecdote = get().anecdotes.find((a) => a.id === id);
+			const updatedAnecdote = await anecdoteService.update(id, {
+				...anecdote,
+				votes: anecdote.votes + 1,
+			});
+			set((state) => ({
+				anecdotes: state.anecdotes.map((anecdote) =>
+					anecdote.id === id ? updatedAnecdote : anecdote,
+				),
+			}));
+			notify(`you voted '${anecdote.content}'`);
+		},
+
+		setFilter: (value) => set({ filter: value }),
+
+		deleteAnecdote: async (id) => {
+			const anecdote = get().anecdotes.find((a) => a.id === id);
+			await anecdoteService.remove(id);
+			set((state) => ({
+				anecdotes: state.anecdotes.filter((a) => a.id !== id),
+			}));
+			notify(`'${anecdote.content}' has been deleted`);
+		},
+	},
+}));
+
+export const useAnecdotes = () => {
+	const anecdotes = useAnecdoteStore((state) => state.anecdotes);
+	const filter = useFilter();
+	const queryText = filter.toLowerCase();
+
+	return anecdotes.filter((a) => a.content.toLowerCase().includes(queryText));
+};
+export const useFilter = () => useAnecdoteStore((state) => state.filter);
 export const useAnecdotesActions = () =>
 	useAnecdoteStore((state) => state.actions);
+
+export const useNotification = () =>
+	useNotificationStore((state) => state.notification);
+
+export const useNotificationActions = () =>
+	useNotificationStore((state) => state.actions);
